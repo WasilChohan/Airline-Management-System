@@ -1,6 +1,10 @@
 package controllers;
 
+import java.sql.SQLException;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 import database.FlightManager;
 import javafx.collections.FXCollections;
@@ -137,6 +141,12 @@ public class FlightController {
 			return;
 		}
 
+		if (originCity.equalsIgnoreCase(destinationCity)
+				&& originCountry.equalsIgnoreCase(destinationCountry)) {
+			showError("Invalid Route", "Origin and destination must be different locations.");
+			return;
+		}
+
 		String validatedSchedule = validateSchedule(scheduleType, scheduleDetail);
 		if (validatedSchedule == null) {
 			return;
@@ -150,6 +160,16 @@ public class FlightController {
 			seats = Integer.parseInt(seatsText);
 		} catch (NumberFormatException e) {
 			showError("Invalid Input", "Price must be a number and seats must be a whole number.");
+			return;
+		}
+
+		if (!Double.isFinite(price) || price <= 0) {
+			showError("Invalid Input", "Price must be a positive, finite number.");
+			return;
+		}
+
+		if (seats <= 0) {
+			showError("Invalid Input", "Seats must be a positive whole number.");
 			return;
 		}
 
@@ -192,6 +212,11 @@ public class FlightController {
 			return;
 		}
 
+		if (!Double.isFinite(newPrice) || newPrice <= 0) {
+			showError("Invalid Input", "Price must be a positive, finite number.");
+			return;
+		}
+
 		boolean updated = flightManager.updateFlightPrice(selectedFlight.getId(), newPrice);
 
 		if (updated) {
@@ -228,9 +253,13 @@ public class FlightController {
 			return;
 		}
 
-		List<Flight> flights = flightManager.getAvailableFlights();
-		ObservableList<Flight> tableData = FXCollections.observableArrayList(flights);
-		flightsTable.setItems(tableData);
+		try {
+			List<Flight> flights = flightManager.getAvailableFlights();
+			ObservableList<Flight> tableData = FXCollections.observableArrayList(flights);
+			flightsTable.setItems(tableData);
+		} catch (SQLException e) {
+			showError("Flights Unavailable", "Could not load flights: " + e.getMessage());
+		}
 	}
 
 	private void clearInputs() {
@@ -292,33 +321,57 @@ public class FlightController {
 		}
 
 		if ("WEEKLY".equalsIgnoreCase(scheduleType)) {
-			String[] parts = normalizedDetail.split(",");
-			if (parts.length == 0) {
-				showError("Invalid Schedule", "Weekly schedule must include days like Mon,Wed.");
-				return null;
-			}
-
-			StringBuilder normalized = new StringBuilder();
+			String[] parts = normalizedDetail.split(",", -1);
+			Set<String> normalizedDays = new LinkedHashSet<>();
 			for (String part : parts) {
-				String day = part.trim();
-				if (day.isEmpty()) {
-					continue;
+				String day = normalizeWeekday(part);
+				if (day == null) {
+					showError("Invalid Schedule", "Use valid weekdays, for example Mon,Wed.");
+					return null;
 				}
-				if (normalized.length() > 0) {
-					normalized.append(", ");
-				}
-				normalized.append(day);
+				normalizedDays.add(day);
 			}
 
-			if (normalized.length() == 0) {
+			if (normalizedDays.isEmpty()) {
 				showError("Invalid Schedule", "Weekly schedule must include days like Mon,Wed.");
 				return null;
 			}
 
-			return normalized.toString();
+			return String.join(", ", normalizedDays);
 		}
 
 		showError("Invalid Schedule", "Schedule type must be WEEKLY or MONTHLY.");
 		return null;
+	}
+
+	private String normalizeWeekday(String value) {
+		switch (value.trim().toLowerCase(Locale.ROOT)) {
+			case "mon":
+			case "monday":
+				return "Mon";
+			case "tue":
+			case "tues":
+			case "tuesday":
+				return "Tue";
+			case "wed":
+			case "wednesday":
+				return "Wed";
+			case "thu":
+			case "thur":
+			case "thurs":
+			case "thursday":
+				return "Thu";
+			case "fri":
+			case "friday":
+				return "Fri";
+			case "sat":
+			case "saturday":
+				return "Sat";
+			case "sun":
+			case "sunday":
+				return "Sun";
+			default:
+				return null;
+		}
 	}
 }

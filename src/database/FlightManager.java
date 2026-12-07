@@ -24,7 +24,13 @@ public class FlightManager {
         String sql = "INSERT INTO flights (flight_number, origin_city, origin_country, destination_city, destination_country, price, seats, status, schedule_type, schedule_detail) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-        try (Connection connection = dbConnection.getConnection();
+        Connection connection = dbConnection.getConnection();
+        if (connection == null) {
+            System.out.println("Failed to add flight: database is unavailable.");
+            return false;
+        }
+
+        try (connection;
              PreparedStatement statement = connection.prepareStatement(sql)) {
 
             // Fill the placeholders in the SQL query from left to right.
@@ -50,47 +56,75 @@ public class FlightManager {
     }
 
     // READ
-    public List<Flight> getAvailableFlights() {
+    public List<Flight> getAvailableFlights() throws SQLException {
         List<Flight> flights = new ArrayList<>();
         String sql = "SELECT id, flight_number, origin_city, origin_country, destination_city, destination_country, "
                + "price, seats, status, schedule_type, schedule_detail "
                    + "FROM flights WHERE status = 'AVAILABLE' AND seats > 0";
 
-        try (Connection connection = dbConnection.getConnection();
+        Connection connection = dbConnection.getConnection();
+        if (connection == null) {
+            throw new SQLException("Database connection is unavailable.");
+        }
+
+        try (connection;
              PreparedStatement statement = connection.prepareStatement(sql);
              ResultSet resultSet = statement.executeQuery()) {
 
             // Read each row and build a simple string summary.
             while (resultSet.next()) {
-                int id = resultSet.getInt("id");
-                String flightNumber = resultSet.getString("flight_number");
-                String originCity = resultSet.getString("origin_city");
-                String originCountry = resultSet.getString("origin_country");
-                String destinationCity = resultSet.getString("destination_city");
-                String destinationCountry = resultSet.getString("destination_country");
-                double price = resultSet.getDouble("price");
-                int seats = resultSet.getInt("seats");
-                String status = resultSet.getString("status");
-                String scheduleType = resultSet.getString("schedule_type");
-                String scheduleDetail = resultSet.getString("schedule_detail");
-
-                Flight flight = new Flight(id, flightNumber, originCity, originCountry,
-                    destinationCity, destinationCountry, price, seats, status, scheduleType, scheduleDetail);
-                flights.add(flight);
+                flights.add(readFlight(resultSet));
             }
-        } catch (SQLException e) {
-            System.out.println("Failed to read available flights.");
-            System.out.println(e.getMessage());
         }
 
         return flights;
+    }
+
+    public Flight findFlightByNumber(String flightNumber) throws SQLException {
+        String sql = "SELECT id, flight_number, origin_city, origin_country, destination_city, destination_country, "
+                + "price, seats, status, schedule_type, schedule_detail "
+                + "FROM flights WHERE UPPER(flight_number) = UPPER(?)";
+
+        Connection connection = dbConnection.getConnection();
+        if (connection == null) {
+            throw new SQLException("Database connection is unavailable.");
+        }
+
+        try (connection;
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, flightNumber);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? readFlight(resultSet) : null;
+            }
+        }
+    }
+
+    private Flight readFlight(ResultSet resultSet) throws SQLException {
+        return new Flight(
+                resultSet.getInt("id"),
+                resultSet.getString("flight_number"),
+                resultSet.getString("origin_city"),
+                resultSet.getString("origin_country"),
+                resultSet.getString("destination_city"),
+                resultSet.getString("destination_country"),
+                resultSet.getDouble("price"),
+                resultSet.getInt("seats"),
+                resultSet.getString("status"),
+                resultSet.getString("schedule_type"),
+                resultSet.getString("schedule_detail"));
     }
 
     // UPDATE
     public boolean updateFlightPrice(int flightId, double newPrice) {
         String sql = "UPDATE flights SET price = ? WHERE id = ?";
 
-        try (Connection connection = dbConnection.getConnection();
+        Connection connection = dbConnection.getConnection();
+        if (connection == null) {
+            System.out.println("Failed to update flight price: database is unavailable.");
+            return false;
+        }
+
+        try (connection;
              PreparedStatement statement = connection.prepareStatement(sql)) {
 
             statement.setDouble(1, newPrice);
@@ -110,7 +144,13 @@ public class FlightManager {
         // Instead of deleting the row, we mark it as cancelled.
         String sql = "UPDATE flights SET status = 'CANCELLED' WHERE id = ?";
 
-        try (Connection connection = dbConnection.getConnection();
+        Connection connection = dbConnection.getConnection();
+        if (connection == null) {
+            System.out.println("Failed to cancel flight: database is unavailable.");
+            return false;
+        }
+
+        try (connection;
              PreparedStatement statement = connection.prepareStatement(sql)) {
 
             statement.setInt(1, flightId);

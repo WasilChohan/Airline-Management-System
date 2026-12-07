@@ -1,5 +1,7 @@
 package controllers;
 
+import java.sql.SQLException;
+
 import javafx.fxml.FXML;
 import database.CustomerManager;
 import javafx.fxml.FXMLLoader;
@@ -83,7 +85,13 @@ public class LoginController {
             return;
         }
 
-        boolean valid = customerManager.validateCustomer(email, password);
+        boolean valid;
+        try {
+            valid = customerManager.validateCustomer(email, password);
+        } catch (SQLException e) {
+            showError("Database Error", "Could not validate customer login: " + e.getMessage());
+            return;
+        }
 
         if (!valid) {
             showError("Invalid Login", "Invalid customer login.");
@@ -104,7 +112,13 @@ public class LoginController {
             return;
         }
 
-        boolean created = customerManager.registerCustomer(name, email, password);
+        boolean created;
+        try {
+            created = customerManager.registerCustomer(name, email, password);
+        } catch (SQLException e) {
+            showError("Sign Up Failed", "Could not create account: " + e.getMessage());
+            return;
+        }
 
         if (created) {
             showInfo("Sign Up Successful", "Your account was created. Logging in now.");

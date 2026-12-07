@@ -13,10 +13,14 @@ public class CustomerManager {
         this.dbConnection = new DatabaseConnection();
     }
 
-    public boolean registerCustomer(String name, String email, String password) {
+    public boolean registerCustomer(String name, String email, String password) throws SQLException {
         String sql = "INSERT INTO customers (name, email, password) VALUES (?, ?, ?)";
+        Connection connection = dbConnection.getConnection();
+        if (connection == null) {
+            throw new SQLException("Database connection is unavailable.");
+        }
 
-        try (Connection connection = dbConnection.getConnection();
+        try (connection;
              PreparedStatement statement = connection.prepareStatement(sql)) {
 
             statement.setString(1, name);
@@ -25,17 +29,17 @@ public class CustomerManager {
 
             int rowsInserted = statement.executeUpdate();
             return rowsInserted > 0;
-        } catch (SQLException e) {
-            System.out.println("Failed to register customer.");
-            System.out.println(e.getMessage());
-            return false;
         }
     }
 
-    public boolean validateCustomer(String email, String password) {
+    public boolean validateCustomer(String email, String password) throws SQLException {
         String sql = "SELECT id FROM customers WHERE email = ? AND password = ?";
+        Connection connection = dbConnection.getConnection();
+        if (connection == null) {
+            throw new SQLException("Database connection is unavailable.");
+        }
 
-        try (Connection connection = dbConnection.getConnection();
+        try (connection;
              PreparedStatement statement = connection.prepareStatement(sql)) {
 
             statement.setString(1, email);
@@ -44,10 +48,6 @@ public class CustomerManager {
             try (ResultSet resultSet = statement.executeQuery()) {
                 return resultSet.next();
             }
-        } catch (SQLException e) {
-            System.out.println("Failed to validate customer.");
-            System.out.println(e.getMessage());
-            return false;
         }
     }
 }

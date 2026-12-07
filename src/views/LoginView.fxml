@@ -6,8 +6,6 @@
 <?import javafx.scene.control.PasswordField?>
 <?import javafx.scene.control.Separator?>
 <?import javafx.scene.control.TextField?>
-<?import javafx.scene.image.Image?>
-<?import javafx.scene.image.ImageView?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.VBox?>
 
@@ -20,11 +18,6 @@
 
     <VBox styleClass="header-bar">
         <HBox spacing="10">
-            <ImageView fitHeight="36" fitWidth="36" preserveRatio="true" pickOnBounds="true">
-                <image>
-                    <Image url="@pia-logo.png" />
-                </image>
-            </ImageView>
             <Label text="PIA Airline Management" styleClass="header-title" />
         </HBox>
     </VBox>

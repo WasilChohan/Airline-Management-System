@@ -7,6 +7,13 @@ import java.sql.SQLException;
 import java.security.SecureRandom;
 
 public class BookingManager {
+    public enum CheckInResult {
+        SUCCESS,
+        NOT_FOUND,
+        ALREADY_CHECKED_IN,
+        FLIGHT_UNAVAILABLE
+    }
+
     private final DatabaseConnection dbConnection;
     private final SecureRandom random = new SecureRandom();
     private static final String PNR_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -17,76 +24,119 @@ public class BookingManager {
         this.dbConnection = new DatabaseConnection();
     }
 
-    public String bookFlight(String passengerName, String surname, int flightId) {
+    public String bookFlight(String passengerName, String surname, int flightId) throws SQLException {
         String updateSeatsSql = "UPDATE flights SET seats = seats - 1 "
                 + "WHERE id = ? AND seats > 0 AND status = 'AVAILABLE'";
         String insertBookingSql = "INSERT INTO bookings (pnr, passenger_name, surname, flight_id) VALUES (?, ?, ?, ?)";
 
-        try (Connection connection = dbConnection.getConnection()) {
-            if (connection == null) {
-                System.out.println("Database connection is not available.");
-                return null;
-            }
+        Connection connection = dbConnection.getConnection();
+        if (connection == null) {
+            throw new SQLException("Database connection is unavailable.");
+        }
 
-            // Use a simple transaction so seat update and booking insert stay together.
-            connection.setAutoCommit(false);
+        try (connection) {
+            try {
+                connection.setAutoCommit(false);
 
-            try (PreparedStatement updateStatement = connection.prepareStatement(updateSeatsSql)) {
-                updateStatement.setInt(1, flightId);
-                int rowsUpdated = updateStatement.executeUpdate();
+                try (PreparedStatement updateStatement = connection.prepareStatement(updateSeatsSql)) {
+                    updateStatement.setInt(1, flightId);
+                    int rowsUpdated = updateStatement.executeUpdate();
 
-                if (rowsUpdated == 0) {
+                    if (rowsUpdated == 0) {
+                        connection.rollback();
+                        System.out.println("No seats available for this flight.");
+                        return null;
+                    }
+                }
+
+                String pnr = generateUniquePnr(connection);
+                if (pnr == null) {
                     connection.rollback();
-                    System.out.println("No seats available for this flight.");
+                    System.out.println("Failed to generate a unique PNR.");
                     return null;
                 }
-            }
 
-            String pnr = generateUniquePnr(connection);
-            if (pnr == null) {
-                connection.rollback();
-                System.out.println("Failed to generate a unique PNR.");
-                return null;
-            }
+                try (PreparedStatement insertStatement = connection.prepareStatement(insertBookingSql)) {
+                    insertStatement.setString(1, pnr);
+                    insertStatement.setString(2, passengerName);
+                    insertStatement.setString(3, surname);
+                    insertStatement.setInt(4, flightId);
+                    insertStatement.executeUpdate();
+                }
 
-            try (PreparedStatement insertStatement = connection.prepareStatement(insertBookingSql)) {
-                insertStatement.setString(1, pnr);
-                insertStatement.setString(2, passengerName);
-                insertStatement.setString(3, surname);
-                insertStatement.setInt(4, flightId);
-                insertStatement.executeUpdate();
+                connection.commit();
+                return pnr;
+            } catch (SQLException e) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackError) {
+                    e.addSuppressed(rollbackError);
+                }
+                throw e;
             }
-
-            connection.commit();
-            return pnr;
-        } catch (SQLException e) {
-            System.out.println("Failed to book flight.");
-            System.out.println(e.getMessage());
-            return null;
         }
     }
 
-    public String getBookingSummary(String pnr, String surname) {
-        String sql = "SELECT b.pnr, b.passenger_name, b.surname, f.flight_number, "
+    public CheckInResult checkIn(String pnr, String surname) throws SQLException {
+        String updateSql = "UPDATE bookings b "
+                + "JOIN flights f ON b.flight_id = f.id "
+                + "SET b.checked_in = TRUE "
+                + "WHERE b.pnr = ? AND LOWER(b.surname) = LOWER(?) "
+                + "AND b.checked_in = FALSE AND f.status = 'AVAILABLE'";
+        String lookupSql = "SELECT b.checked_in, f.status "
+                + "FROM bookings b JOIN flights f ON b.flight_id = f.id "
+                + "WHERE b.pnr = ? AND LOWER(b.surname) = LOWER(?)";
+
+        Connection connection = dbConnection.getConnection();
+        if (connection == null) {
+            throw new SQLException("Database connection is unavailable.");
+        }
+
+        try (connection;
+             PreparedStatement updateStatement = connection.prepareStatement(updateSql)) {
+            updateStatement.setString(1, pnr);
+            updateStatement.setString(2, surname);
+            if (updateStatement.executeUpdate() > 0) {
+                return CheckInResult.SUCCESS;
+            }
+
+            try (PreparedStatement lookupStatement = connection.prepareStatement(lookupSql)) {
+                lookupStatement.setString(1, pnr);
+                lookupStatement.setString(2, surname);
+                try (ResultSet resultSet = lookupStatement.executeQuery()) {
+                    if (!resultSet.next()) {
+                        return CheckInResult.NOT_FOUND;
+                    }
+                    if (resultSet.getBoolean("checked_in")) {
+                        return CheckInResult.ALREADY_CHECKED_IN;
+                    }
+                    return CheckInResult.FLIGHT_UNAVAILABLE;
+                }
+            }
+        }
+    }
+
+    public String getBookingSummary(String pnr, String surname) throws SQLException {
+        String sql = "SELECT b.pnr, b.passenger_name, b.surname, b.checked_in, f.flight_number, "
                 + "f.origin_city, f.origin_country, f.destination_city, f.destination_country, "
                 + "f.schedule_type, f.schedule_detail, f.status "
                 + "FROM bookings b JOIN flights f ON b.flight_id = f.id "
                 + "WHERE b.pnr = ? AND LOWER(b.surname) = LOWER(?)";
 
-        try (Connection connection = dbConnection.getConnection();
+        Connection connection = dbConnection.getConnection();
+        if (connection == null) {
+            throw new SQLException("Database connection is unavailable.");
+        }
+
+        try (connection;
              PreparedStatement statement = connection.prepareStatement(sql)) {
-
-            if (connection == null) {
-                System.out.println("Database connection is not available.");
-                return null;
-            }
-
             statement.setString(1, pnr);
             statement.setString(2, surname);
 
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (resultSet.next()) {
                     String passengerName = resultSet.getString("passenger_name");
+                    boolean checkedIn = resultSet.getBoolean("checked_in");
                     String flightNumber = resultSet.getString("flight_number");
                     String originCity = resultSet.getString("origin_city");
                     String originCountry = resultSet.getString("origin_country");
@@ -105,12 +155,10 @@ public class BookingManager {
                             + "\nFlight: " + flightNumber
                             + "\nRoute: " + originLabel + " -> " + destinationLabel
                             + "\nSchedule: " + scheduleLabel
-                            + "\nStatus: " + status;
+                            + "\nStatus: " + status
+                            + "\nCheck-in: " + (checkedIn ? "Complete" : "Not checked in");
                 }
             }
-        } catch (SQLException e) {
-            System.out.println("Failed to load booking.");
-            System.out.println(e.getMessage());
         }
 
         return null;
